@@ -10,17 +10,12 @@
 html,body { width:100%; height:100%; background:#0b0a10; color:#f3ead7; overflow:hidden; cursor:default;
   font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif; -webkit-user-select:none; user-select:none; }
 
-/* ===== film ===== */
-.film, .film video, .film .vue { position:absolute; top:0; left:0; width:100%; height:100%; }
-.film { background:#0b0a10 url(img/0.jpg) center/cover no-repeat; }
-.film video { object-fit:cover; opacity:0; -webkit-transition:opacity 1.2s; transition:opacity 1.2s; }
-.film video.pret { opacity:1; }
-.film .vue { background-position:center; background-size:cover; opacity:0; -webkit-transition:opacity 1.6s; transition:opacity 1.6s; }
-.film .vue.vis { opacity:1; }
-/* images fixes de secours : lent travelling */
-.film .vue.vis, .film .vue.sort { -webkit-animation:avance 9s linear both; animation:avance 9s linear both; }
-@-webkit-keyframes avance { from { -webkit-transform:scale(1); } to { -webkit-transform:scale(1.09); } }
-@keyframes avance { from { transform:scale(1); } to { transform:scale(1.09); } }
+/* ===== vues ===== */
+/* Pas de video ni de mouvement continu : GMod n'affiche que quelques images par seconde pendant qu'il charge. */
+.film { position:absolute; top:0; left:0; width:100%; height:100%; overflow:hidden; background:#0b0a10; }
+.vue { position:absolute; top:0; left:0; width:100%; height:100%; background-position:center; background-size:100% 100%; opacity:0; -webkit-transition:opacity .9s linear; transition:opacity .9s linear; }
+.vue.vis { opacity:1; }
+.lampe { position:absolute; border-radius:50%; opacity:.25; }
 .voile { position:absolute; top:0; right:0; bottom:0; left:0;
   background:-webkit-linear-gradient(bottom, rgba(8,6,12,.94) 0, rgba(8,6,12,.72) 17%, rgba(8,6,12,0) 44%);
   background:linear-gradient(to top, rgba(8,6,12,.94) 0, rgba(8,6,12,.72) 17%, rgba(8,6,12,0) 44%); }
@@ -41,26 +36,21 @@ html,body { width:100%; height:100%; background:#0b0a10; color:#f3ead7; overflow
 .pct small { font-size:.45em; font-weight:500; color:#d8ccb4; margin-left:.12em; }
 .barre { position:relative; height:6px; margin:2vh 0 1.5vh; background:rgba(255,240,210,.17); overflow:hidden; border-radius:3px; }
 .plein { position:absolute; top:0; left:0; bottom:0; width:0; border-radius:3px; background:#e3ad3f; background:-webkit-linear-gradient(left,#a2282b,#e3ad3f 55%,#ffe3a0); background:linear-gradient(to right,#a2282b,#e3ad3f 55%,#ffe3a0); -webkit-transition:width .5s ease-out; transition:width .5s ease-out; }
-/* reflet qui passe : montre que ça travaille même quand le pourcentage ne bouge pas */
-.reflet { position:absolute; top:0; bottom:0; left:0; width:16%; background:-webkit-linear-gradient(left,rgba(255,255,255,0),rgba(255,255,255,.55),rgba(255,255,255,0)); background:linear-gradient(to right,rgba(255,255,255,0),rgba(255,255,255,.55),rgba(255,255,255,0)); -webkit-animation:passe 2.6s linear infinite; animation:passe 2.6s linear infinite; }
-@-webkit-keyframes passe { from { -webkit-transform:translateX(-100%); } to { -webkit-transform:translateX(640%); } }
-@keyframes passe { from { transform:translateX(-100%); } to { transform:translateX(640%); } }
 .pied { position:relative; height:1.4em; font-size:20px; font-size:max(17px,1.1vw); line-height:1.4; color:#d8ccb4; }
 .etat { position:absolute; left:0; top:0; width:44%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .astuce { position:absolute; right:0; top:0; width:54%; text-align:right; white-space:nowrap; color:#fff6e2; -webkit-transition:opacity .4s; transition:opacity .4s; }
 @media (max-width:1100px) { .astuce { display:none; } .etat { width:100%; } }
-@media (prefers-reduced-motion:reduce) { .reflet, .film .vue { -webkit-animation:none !important; animation:none !important; } }
 </style>
 </head>
 <body>
-<div class="film" id="film"></div>
+<div class="film"><div id="scene" style="position:absolute"></div></div>
 <div class="voile haut"></div>
 <div class="voile"></div>
 <img class="logo" src="logo.webp" alt="Los Reyes">
 <div class="infos"><b id="serveur">Serveur d'entraînement</b><span id="details"></span></div>
 <div class="bas">
   <div class="ligne"><div class="lieu" id="lieu">Le château d'eau</div><div class="pct"><span id="pct">0</span><small>%</small></div></div>
-  <div class="barre"><div class="plein" id="plein"></div><div class="reflet"></div></div>
+  <div class="barre"><div class="plein" id="plein"></div></div>
   <div class="pied"><div class="etat" id="etat">Connexion au serveur…</div><div class="astuce" id="astuce"></div></div>
 </div>
 
@@ -69,38 +59,65 @@ html,body { width:100%; height:100%; background:#0b0a10; color:#f3ead7; overflow
 function el(i) { return document.getElementById(i); }
 function texte(i, t) { var e = el(i); if (e.textContent !== t) e.textContent = t; }
 
-/* ===== film et nom des lieux ===== */
+/* ===== vues de la ville ===== */
 var LIEUX = ["Le château d'eau", "Le centre-ville", "Le casino", "La station-service", "La mairie", "La grande avenue"];
-var PAS = 4.8;                                   // durée d'un plan dans la vidéo (secondes)
-var lieu = 0, secours = null, video = null;
+/* lumières de chaque vue : x %, y %, taille (% de la largeur), couleur, B = balise qui clignote */
+var C = '255,190,95', J = '255,214,150', R = '255,60,40', V = '190,120,255';
+var LAMPES = {
+  '00': [[50.5, 31, 5, R, 'B']], '01': [[50.2, 29, 5, R, 'B']], '02': [[50, 27, 5, R, 'B']],
+  '10': [[39.6, 18.8, 6, C], [90, 41, 15, C]], '11': [[45.6, 19.7, 6, C]], '12': [[57.9, 25.9, 5, J]],
+  '20': [[42, 50, 8, J], [47, 50, 8, J], [52, 50, 8, J], [49, 15, 14, C], [79, 22, 10, J], [80, 61, 10, J]],
+  '21': [[42, 49, 8, J], [47.4, 49, 8, J], [53, 49, 8, J], [50.6, 11.4, 14, C], [94.8, 16, 11, J], [93.5, 64, 11, J]],
+  '22': [[44, 49, 8, J], [50, 49, 8, J], [56, 49, 8, J], [53.4, 24, 12, C]],
+  '30': [[11.9, 7.6, 13, C], [36.6, 33.5, 13, C], [88.5, 19.4, 9, V]],
+  '31': [[30.4, 31.4, 13, C], [96, 16.4, 10, V]], '32': [[22.9, 29.6, 13, C]],
+  '40': [[41.3, 15.6, 7, C], [10.2, 43, 6, J]], '41': [[48.1, 2.8, 8, C], [32, 34, 6, J]], '42': [[4.8, 49, 6, J], [23.4, 31.4, 5, J]],
+  '50': [[32.2, 8.8, 7, C], [80, 53, 12, C]], '51': [[72.2, 36.7, 6, J]], '52': [[84.5, 30, 8, J], [39.1, 25, 6, C]]
+};
+var lieu = -1, courante = null, allumees = [], tour = 0;
 function montrerLieu(i) {
-  if (i === lieu || !LIEUX[i]) return;
-  lieu = i; el('lieu').className = 'lieu cache';
+  if (i === lieu) return;
+  var debut = lieu < 0; lieu = i; if (debut) return;
+  el('lieu').className = 'lieu cache';
   setTimeout(function () { texte('lieu', LIEUX[lieu]); el('lieu').className = 'lieu'; }, 480);
 }
-function lancerSecours() {                       // la vidéo ne se lit pas : les plans défilent en images
-  if (secours) return;
-  if (video && video.parentNode) { video.parentNode.removeChild(video); video = null; }
-  var vues = [], i, d, n = 0;
-  for (i = 0; i < LIEUX.length; i++) { d = document.createElement('div'); d.className = 'vue'; d.style.backgroundImage = 'url(img/' + i + '.jpg)'; el('film').appendChild(d); vues.push(d); }
-  function suivant() {
-    for (var j = 0; j < vues.length; j++) vues[j].className = 'vue' + (j === n ? ' vis' : (j === (n + vues.length - 1) % vues.length ? ' sort' : ''));
-    montrerLieu(n); n = (n + 1) % vues.length;
-  }
-  suivant(); secours = setInterval(suivant, 7000);
+function cadrer() {                              // l'image couvre l'écran quel que soit son format, les lampes suivent
+  var w = window.innerWidth || 1600, h = window.innerHeight || 900, l = Math.max(w, h * 16 / 9), a = l * 9 / 16, f = el('scene').style;
+  f.width = l + 'px'; f.height = a + 'px'; f.left = (w - l) / 2 + 'px'; f.top = (h - a) / 2 + 'px';
 }
-(function () {
-  var v = document.createElement('video');
-  if (!v.canPlayType || !v.canPlayType('video/webm; codecs="vp9"')) { lancerSecours(); return; }
-  video = v; v.muted = true; v.defaultMuted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
-  v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
-  v.addEventListener('playing', function () { v.className = 'pret'; });
-  v.addEventListener('error', lancerSecours);
-  v.src = 'film.webm'; el('film').appendChild(v);
-  var p = v.play && v.play(); if (p && p['catch']) p['catch'](function () {});
-  setTimeout(function () { if (video && video.currentTime === 0) lancerSecours(); }, 15000);
-  setInterval(function () { if (video && video.currentTime > 0) montrerLieu(Math.floor(((video.currentTime + .3) % (PAS * LIEUX.length)) / PAS)); }, 250);
-})();
+function poser(n) {
+  var id = '' + Math.floor(n / 3) + n % 3, d = document.createElement('div'), L = LAMPES[id] || [], i, e, p;
+  d.className = 'vue'; d.style.backgroundImage = 'url(img/' + id + '.jpg)'; allumees = [];
+  for (i = 0; i < L.length; i++) {
+    p = L[i]; e = document.createElement('div'); e.className = 'lampe';
+    e.style.width = p[2] + '%'; e.style.height = p[2] * 16 / 9 + '%'; e.style.left = p[0] - p[2] / 2 + '%'; e.style.top = p[1] - p[2] * 8 / 9 + '%';
+    e.style.backgroundImage = '-webkit-radial-gradient(center, circle closest-side, rgba(' + p[3] + ',.85), rgba(' + p[3] + ',.28) 35%, rgba(' + p[3] + ',0))';
+    d.appendChild(e); allumees.push([e, p[4], i]);
+  }
+  el('scene').appendChild(d);
+  /* la vue précédente reste dessous : jamais d'écran noir, même si le jeu se fige en plein fondu */
+  if (courante) setTimeout(function () { d.className = 'vue vis'; }, 40); else d.className = 'vue vis';
+  courante = d;
+  while (el('scene').childNodes.length > 2) el('scene').removeChild(el('scene').firstChild);
+  montrerLieu(Math.floor(n / 3));
+}
+function charger(n) {                            // la vue suivante n'apparaît qu'une fois entièrement reçue
+  var im = new Image(), t0 = +new Date(), fait = false;
+  function pret(ok) {
+    if (fait) return; fait = true;
+    setTimeout(function () { if (ok) poser(n); charger((n + 1) % 18); }, courante ? Math.max(0, 5200 - (+new Date() - t0)) : 0);
+  }
+  im.onload = function () { pret(true); }; im.onerror = function () { pret(false); };
+  im.src = 'img/' + Math.floor(n / 3) + n % 3 + '.jpg';
+}
+cadrer(); window.onresize = cadrer; charger(0);
+setInterval(function () {                        // scintillement : des changements nets, jamais un mouvement qui pourrait saccader
+  tour++;
+  for (var i = 0; i < allumees.length; i++) {
+    var a = allumees[i];
+    a[0].style.opacity = a[1] ? (tour % 5 < 2 ? 1 : .04) : allumees.length > 3 ? ((tour + a[2]) % 3 ? .2 : .62) : .24 + Math.random() * .26;
+  }
+}, 380);
 
 /* ===== astuces ===== */
 var ASTUCES = [
